@@ -1,0 +1,24 @@
+{
+  "news": {
+    "rss_url": "https://news.google.com/rss/search?q=AI&hl=ko&gl=KR&ceid=KR:ko",
+    "crawler_url": "https://www.yna.co.kr",
+    "request_timeout": 10,
+    "request_delay_seconds": 1,
+    "duplicate_policy": "skip",
+    "user_agent": "Mozilla/5.0 (compatible; NewsAnalysisStudyBot/1.0; educational project)"
+  },
+  "ai": {
+    "api_key_env": "OPENAI_API_KEY",
+    "model": "gpt-4o-mini",
+    "base_url": "https://api.openai.com/v1/responses"
+  },
+  "storage": {
+    "database": "data/news.db",
+    "raw_dir": "data/raw",
+    "clean_dir": "data/clean",
+    "chart_dir": "output/charts",
+    "report_dir": "output/reports",
+    "export_dir": "output/exports"
+  }
+}
+
