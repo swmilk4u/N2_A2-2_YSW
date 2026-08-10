@@ -247,13 +247,78 @@ python main.py report --format md
 python main.py export --format excel --status summarized
 ```
 
-### 5-3. 주요 CLI 옵션
+### 5-3. 대표 실행 입·출력 예시
+
+평가자는 아래 순서대로 명령을 실행하거나, 이미 생성된 산출물을 열어 전체 흐름을 빠르게 확인할 수 있습니다.
+
+| 단계 | 입력 명령 | 콘솔에서 확인할 결과 | 생성·갱신 위치 |
+| --- | --- | --- | --- |
+| 1. 수집 | `python main.py fetch --source crawler --limit 25` | `BeautifulSoup 크롤러에서 25건을 읽었습니다.` | `data/raw/raw_20260810.jsonl` |
+| 2. 정제 | `python main.py clean --duplicate-policy skip` | 신규·갱신·중복·오류 건수 로그 | `data/clean/clean_20260810.jsonl`, `data/news.db` |
+| 3. 요약 | `python main.py summarize --unsummarized --limit 10` | 기사 ID별 요약 완료 로그 | SQLite `summary` 컬럼 |
+| 4. 감성 | `python main.py sentiment --unsentiment --limit 30` | 기사 ID별 긍정·부정·중립 분류 로그 | SQLite `sentiment` 컬럼 |
+| 5. 인사이트 | `python main.py analyze --limit 54` | 트렌드·키워드·공통점/차이점·시사점 출력 | SQLite `insights` 테이블 |
+| 6. 보고서 | `python main.py report --format md --top-n 5` | 보고서·차트 저장 경로 로그 | `output/reports/`, `output/charts/` |
+
+#### 예시 1 — 크롤링 수집과 raw 저장
+
+```powershell
+python main.py fetch --source crawler --limit 25
+```
+
+```text
+[INFO] BeautifulSoup 크롤러에서 25건을 읽었습니다.
+[INFO] 수집 완료: 25건, 원본 저장: data/raw/raw_20260810.jsonl
+```
+
+#### 예시 2 — 정제·중복 처리
+
+```powershell
+python main.py clean --duplicate-policy skip
+```
+
+```text
+[INFO] 정제 완료: 신규 20, 갱신 0, 중복 건너뜀 36, 잘못된 데이터 0
+[INFO] 정제 데이터 저장: data/clean/clean_20260810.jsonl
+```
+
+#### 예시 3 — 감성 분석과 시각화
+
+```powershell
+python main.py sentiment --unsentiment --limit 30
+python main.py report --format md --top-n 5
+```
+
+```text
+[INFO] [1/30] ID=34 감성 분석 완료: 부정
+[INFO] 감성 분석 완료: 19건 성공
+[INFO] 차트 생성: output/charts/news_by_category.png,
+                 output/charts/news_by_date.png,
+                 output/charts/news_by_sentiment.png
+```
+
+API 무료 티어 요청 제한으로 감성 분석이 일부만 완료될 수 있습니다. 이 경우 같은 `--unsentiment` 명령을 다시 실행하면 아직 분류되지 않은 기사만 이어서 처리합니다.
+
+#### 예시 4 — 최종 보고서의 핵심 출력
+
+```powershell
+python main.py report --format md --top-n 5
+```
+
+```text
+분석 대상 뉴스: 54건
+TOP 5 카테고리: IT 30건, 정치 12건, 사회 5건, 경제 4건, 재난 3건
+생성 차트: 카테고리별 뉴스 수 / 일자별 뉴스 수집 추이 / 뉴스 감성 분포
+보고서 저장: output/reports/news_report_20260810_145117.md
+```
+### 5-4. 주요 CLI 옵션
 
 | 명령 | 자주 쓰는 옵션 | 설명 |
 | --- | --- | --- |
 | `fetch` | `--source rss|crawler|all`, `--limit`, `--category` | 뉴스 수집 |
 | `clean` | `--duplicate-policy skip|upsert` | 원본 정제·중복 처리 |
 | `summarize` | `--all`, `--id`, `--unsummarized`, `--force`, `--limit` | AI 요약 대상 선택 |
+| `sentiment` | `--all`, `--id`, `--unsentiment`, `--limit` | 보너스: Gemini 감성 분류 및 저장 |
 | `analyze` | `--category`, `--date-from`, `--date-to`, `--limit` | 조건별 인사이트 분석 |
 | `report` | `--format md|txt`, `--top-n` | 차트·보고서 생성 |
 | `export` | `--format csv|jsonl|excel`, `--status` | 데이터 내보내기 |
