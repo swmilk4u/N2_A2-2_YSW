@@ -1,4 +1,4 @@
-"""RSS와 웹 페이지에서 뉴스 원본 데이터를 가져옵니다."""
+﻿"""RSS와 웹 페이지에서 뉴스 원본 데이터를 가져옵니다."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 
 def _request(url: str, config: dict[str, Any]) -> requests.Response:
-    """모든 HTTP 요청에 같은 시간 제한과 User-Agent를 적용합니다."""
+    """모든 HTTP 요청에 시간 제한과 User-Agent를 적용합니다."""
     news_config = config["news"]
     return requests.get(
         url,
@@ -30,16 +30,18 @@ def _make_raw_item(
     content: str,
     published_at: str | None,
     source_name: str,
+    source_url: str | None,
     method: str,
     category: str | None = None,
 ) -> dict[str, Any]:
-    """두 수집 방법이 같은 모양의 데이터를 만들도록 맞춥니다."""
+    """두 수집 방법이 공통 raw 데이터 구조를 반환하도록 만듭니다."""
     return {
         "title": title.strip(),
         "url": url.strip(),
         "content": content.strip(),
         "published_at": published_at,
-        "source_name": source_name,
+        "source_name": source_name.strip(),
+        "source_url": source_url or "",
         "collection_method": method,
         "category": category or "미분류",
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -47,10 +49,10 @@ def _make_raw_item(
 
 
 def fetch_rss(config: dict[str, Any], limit: int, category: str | None) -> list[dict[str, Any]]:
-    """RSS XML 문서에서 제목, 링크, 요약, 발행일을 읽습니다."""
-    url = config["news"]["rss_url"]
+    """공개 Google News RSS에서 기사 원본 메타데이터와 요약을 읽습니다."""
+    feed_url = config["news"]["rss_url"]
     try:
-        response = _request(url, config)
+        response = _request(feed_url, config)
         response.raise_for_status()
         root = ET.fromstring(response.content)
     except (requests.RequestException, ET.ParseError) as error:
@@ -59,22 +61,27 @@ def fetch_rss(config: dict[str, Any], limit: int, category: str | None) -> list[
 
     items: list[dict[str, Any]] = []
     channel_title = root.findtext("./channel/title", default="RSS")
-    for item in root.findall("./channel/item")[:limit]:
-        published = item.findtext("pubDate")
-        if published:
+    for entry in root.findall("./channel/item")[:limit]:
+        published_at = entry.findtext("pubDate")
+        if published_at:
             try:
-                published = parsedate_to_datetime(published).isoformat()
+                published_at = parsedate_to_datetime(published_at).isoformat()
             except (TypeError, ValueError):
                 pass
+
+        source = entry.find("source")
+        source_name = source.text.strip() if source is not None and source.text else channel_title
+        source_url = source.get("url") if source is not None else feed_url
         items.append(
             _make_raw_item(
-                item.findtext("title", default=""),
-                item.findtext("link", default=""),
-                item.findtext("description", default=""),
-                published,
-                channel_title,
-                "rss",
-                category,
+                title=entry.findtext("title", default=""),
+                url=entry.findtext("link", default=""),
+                content=entry.findtext("description", default=""),
+                published_at=published_at,
+                source_name=source_name,
+                source_url=source_url,
+                method="rss",
+                category=category,
             )
         )
     logging.info("RSS에서 %d건을 읽었습니다.", len(items))
@@ -82,12 +89,15 @@ def fetch_rss(config: dict[str, Any], limit: int, category: str | None) -> list[
 
 
 def _article_text(url: str, config: dict[str, Any]) -> str:
-    """기사 페이지의 문단을 합쳐 본문을 만듭니다."""
+    """BeautifulSoup으로 기사 페이지의 문단을 합쳐 본문을 만듭니다."""
     try:
         response = _request(url, config)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, "html.parser")
-        paragraphs = [p.get_text(" ", strip=True) for p in soup.select("article p, #articleBodyContents p, .article p")]
+        paragraphs = [
+            paragraph.get_text(" ", strip=True)
+            for paragraph in soup.select("article p, #articleBodyContents p, .article p")
+        ]
         return " ".join(text for text in paragraphs if len(text) > 20)
     except requests.RequestException as error:
         logging.warning("기사 본문을 읽지 못했습니다 (%s): %s", url, error)
@@ -95,10 +105,7 @@ def _article_text(url: str, config: dict[str, Any]) -> str:
 
 
 def fetch_crawler(config: dict[str, Any], limit: int, category: str | None) -> list[dict[str, Any]]:
-    """목록 페이지의 기사 링크를 찾아 각 기사 본문을 가져옵니다.
-
-    사이트마다 HTML 구조가 다르므로 필요하면 이 함수의 CSS 선택자를 조정합니다.
-    """
+    """BeautifulSoup으로 뉴스 목록·기사 페이지를 크롤링합니다."""
     list_url = config["news"]["crawler_url"]
     try:
         response = _request(list_url, config)
@@ -121,12 +128,21 @@ def fetch_crawler(config: dict[str, Any], limit: int, category: str | None) -> l
 
     results: list[dict[str, Any]] = []
     delay = config["news"]["request_delay_seconds"]
+    source_name = urlparse(list_url).netloc
     for index, (title, article_url) in enumerate(found, start=1):
-        content = _article_text(article_url, config)
         results.append(
-            _make_raw_item(title, article_url, content, None, "웹 크롤러", "crawler", category)
+            _make_raw_item(
+                title=title,
+                url=article_url,
+                content=_article_text(article_url, config),
+                published_at=None,
+                source_name=source_name,
+                source_url=list_url,
+                method="crawler",
+                category=category,
+            )
         )
         if index < len(found):
             time.sleep(delay)
-    logging.info("크롤러에서 %d건을 읽었습니다.", len(results))
+    logging.info("BeautifulSoup 크롤러에서 %d건을 읽었습니다.", len(results))
     return results
