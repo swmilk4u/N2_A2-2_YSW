@@ -14,3 +14,11 @@ output/reports/*
 !output/charts/.gitkeep
 !output/exports/.gitkeep
 !output/reports/.gitkeep
+# 평가자용 README에서 직접 표시·연결하는 검증 산출물
+!data/raw/raw_20260810.jsonl
+!output/charts/news_by_category.png
+!output/charts/news_by_date.png
+!output/charts/news_by_sentiment.png
+!output/reports/news_report_20260810_145117.md
+!output/exports/news_export_20260808_055529.csv
+!output/exports/news_export_20260808_055530.xlsx
