@@ -107,6 +107,30 @@ def command_summarize(args: argparse.Namespace, config: dict[str, Any], repo: Ne
     logging.info("요약 완료: %d건 성공", success)
 
 
+def command_sentiment(args: argparse.Namespace, config: dict[str, Any], repo: NewsRepository) -> None:
+    """보너스: Gemini로 뉴스 감성을 분석해 저장합니다."""
+    if args.id is not None:
+        item = repo.get_news(args.id)
+        items = [item] if item else []
+    elif args.all:
+        items = repo.fetch_news(limit=args.limit)
+    else:
+        items = [item for item in repo.fetch_news(limit=args.limit) if not item.get("sentiment")]
+    if not items:
+        logging.warning("감성 분석할 뉴스가 없습니다.")
+        return
+    ai = AIService(config)
+    success = 0
+    for index, item in enumerate(items, start=1):
+        sentiment = ai.classify_sentiment(item)
+        if sentiment:
+            repo.update_sentiment(item["id"], sentiment)
+            success += 1
+            logging.info("[%d/%d] ID=%d 감성 분석 완료: %s", index, len(items), item["id"], sentiment)
+        else:
+            logging.warning("[%d/%d] ID=%d 감성 분석 실패", index, len(items), item["id"])
+    logging.info("감성 분석 완료: %d건 성공", success)
+
 def command_analyze(args: argparse.Namespace, config: dict[str, Any], repo: NewsRepository) -> None:
     """기간·카테고리 조건에 맞는 뉴스를 AI에게 종합 분석하게 합니다."""
     items = repo.fetch_news(args.category, args.date_from, args.date_to, limit=args.limit)
@@ -182,6 +206,13 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--unsummarized", action="store_true")
     summarize.add_argument("--limit", type=int, default=10)
     summarize.add_argument("--force", action="store_true", help="이미 요약된 뉴스도 다시 요약")
+    sentiment = subparsers.add_parser("sentiment", help="보너스: AI 감성 분석")
+    sentiment_group = sentiment.add_mutually_exclusive_group()
+    sentiment_group.add_argument("--all", action="store_true")
+    sentiment_group.add_argument("--id", type=int)
+    sentiment_group.add_argument("--unsentiment", action="store_true")
+    sentiment.add_argument("--limit", type=int, default=30)
+    sentiment.add_argument("--force", action="store_true")
     analyze = subparsers.add_parser("analyze", help="AI 인사이트 종합 분석")
     analyze.add_argument("--category")
     analyze.add_argument("--date-from")
@@ -222,7 +253,7 @@ def main() -> int:
     repo = NewsRepository(project_path(config["storage"]["database"]))
     actions = {
         "fetch": lambda: command_fetch(args, config, repo), "clean": lambda: command_clean(args, config, repo),
-        "summarize": lambda: command_summarize(args, config, repo), "analyze": lambda: command_analyze(args, config, repo),
+        "summarize": lambda: command_summarize(args, config, repo), "sentiment": lambda: command_sentiment(args, config, repo), "analyze": lambda: command_analyze(args, config, repo),
         "report": lambda: command_report(args, config, repo), "export": lambda: command_export(args, config, repo),
         "list": lambda: command_list(args, repo), "show": lambda: command_show(args, repo),
     }

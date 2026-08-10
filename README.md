@@ -1,4 +1,4 @@
-﻿# AI 뉴스 트렌드 및 종합 분석 리포트
+# AI 뉴스 트렌드 및 종합 분석 리포트
 
 > 평가자용 최종 보고서 · CLI 기반 Python 데이터 파이프라인
 
@@ -41,6 +41,32 @@ PNG 차트 + MD/TXT 보고서 + CSV/JSONL/XLSX
 | 설정·로깅 | `config.json`, `.env`, `logging` 기반 INFO/WARNING/ERROR 기록 | `src/settings.py`, `config.json` | `logs/app.log` 생성 확인 |
 | 영구 저장·모듈 분리 | JSONL·SQLite 사용, 역할별 5개 이상 모듈 분리 | `src/` | 메모리만 사용하는 구조가 아님 |
 
+## 2-1. 과제 목표 질의응답
+
+### Q1. API/RSS 방식과 크롤링 방식의 장단점은 무엇인가요?
+
+**A.** RSS는 제공자가 정해 둔 XML 형식을 받아오므로 구현이 단순하고, 제목·링크·발행일 같은 메타데이터를 안정적으로 얻을 수 있습니다. 반면 RSS가 제공하는 항목과 본문 길이에 제한이 있고, 사이트가 RSS를 제공해야 합니다. 크롤링은 RSS가 없는 웹페이지에서도 목록·본문을 수집할 수 있어 유연하지만, 사이트별 HTML 구조와 정책이 달라 선택자 유지보수가 필요하며 요청 지연과 이용약관 준수가 필요합니다. 이 프로젝트는 두 방식을 모두 구현했습니다. RSS는 `fetch_rss`, 크롤링은 BeautifulSoup 기반 `fetch_crawler`가 담당합니다.
+
+### Q2. 외부 데이터를 수집할 때 타임아웃과 응답 실패는 어떻게 처리했나요?
+
+**A.** 모든 HTTP 요청을 `_request()` 함수로 통일해 `config.json`의 `request_timeout`, `user_agent`를 적용합니다. RSS 요청 실패와 XML 파싱 실패는 `except (requests.RequestException, ET.ParseError)`에서 ERROR 로그를 남기고 빈 목록을 반환합니다. 크롤링 기사 요청 실패도 WARNING 로그를 남기고 빈 본문으로 처리해 전체 수집 작업이 중단되지 않게 했습니다. 기사별 크롤링 사이에는 `request_delay_seconds`만큼 대기합니다.
+
+```python
+# src/collectors.py
+return requests.get(url, headers={"User-Agent": news_config["user_agent"]}, timeout=news_config["request_timeout"])
+```
+
+### Q3. raw 데이터와 clean 데이터를 분리하는 이유와 역할은 무엇인가요?
+
+**A.** raw는 수집 직후 원본을 보존하는 저장소입니다. 수집 시각, 소스명, 소스 URL, 수집 방법까지 포함하므로 수집 결과를 추적하거나 정제 규칙을 바꿔 다시 처리할 수 있습니다. clean은 필수값 검증, 공백 정규화, 날짜 ISO 형식 통일, 결측값 처리와 중복 제거를 통과한 분석용 데이터입니다. 이 프로젝트는 raw를 `data/raw/*.jsonl`, clean을 `data/clean/*.jsonl`에 저장하며, clean 데이터는 `data/news.db`에도 SQLite로 영구 저장합니다.
+
+### Q4. AI API로 텍스트를 요약·분석하는 흐름은 무엇인가요?
+
+**A.** `.env`의 `GEMINI_API_KEY`를 로드하고, `config.json`의 모델·엔드포인트를 이용해 Gemini OpenAI 호환 API를 호출합니다. `summarize`는 선택된 기사 본문을 프롬프트로 보내 3문장 이내 요약을 받고, 결과를 SQLite의 `summary`에 저장합니다. `analyze`는 기간·카테고리 조건으로 기사를 조회해 주요 트렌드, 핵심 키워드, 공통점/차이점, 시사점을 요청하고 `insights` 테이블에 저장합니다. 키가 없거나 API 호출이 실패하면 로그를 남기고 해당 항목만 건너뜁니다.
+
+### Q5. 수집 데이터를 집계하고 matplotlib으로 시각화하는 과정은 무엇인가요?
+
+**A.** SQLite에서 조회한 뉴스 목록을 `Counter`로 카테고리와 날짜별로 집계합니다. `create_charts()`는 `matplotlib`으로 카테고리별 뉴스 수 막대그래프와 일자별 뉴스 수집 추이 선그래프를 생성해 `output/charts/`에 PNG로 저장합니다. Windows 환경에서는 `Malgun Gothic`을 우선 적용해 한글이 깨지지 않도록 했습니다. 최종 보고서에는 요약 완료율·기사 링크 보유율·카테고리 입력률, TOP N 카테고리, 최신 AI 인사이트를 함께 포함합니다. 실제 차트와 표본 분포는 아래 ‘검증 결과 및 주요 산출물’에서 확인할 수 있습니다.
 ## 3. 핵심 구현 코드
 
 ### 3-1. 방법 1 — 공개 RSS 수집
@@ -64,7 +90,7 @@ _make_raw_item(
 )
 ```
 
-### 3-2. 방법 2 — BeautifulSoup 크롤링
+### 3-2. 방법 2 — BeautifulSoup 크롤링 및 자동 카테고리 분류
 
 뉴스 목록에서 기사 링크를 찾고, 각 기사 페이지의 문단을 합쳐 본문을 수집합니다. 기사 간 요청 지연도 적용합니다.
 
@@ -137,17 +163,8 @@ response = requests.post(
 주요 트렌드 / 핵심 키워드 / 공통점과 차이점 / 시사점
 ```
 
-### 3-6. 시각화와 최종 보고서
 
-```python
-# src/reporting.py
-ax.bar(category_counts.keys(), category_counts.values())  # 카테고리별 뉴스 수
-ax.plot(ordered_dates, [date_counts[d] for d in ordered_dates], marker="o")  # 일자별 추이
-```
-
-보고서에는 요약 완료율, 기사 링크 보유율, 카테고리 입력률의 3개 품질 지표와 TOP N 카테고리, 가장 최근의 AI 인사이트를 포함합니다.
-
-## 4. 실제 검증 결과
+## 4. 검증 결과 및 주요 산출물
 
 2026-08-10 기준으로 확인한 결과입니다.
 
@@ -155,23 +172,42 @@ ax.plot(ordered_dates, [date_counts[d] for d in ordered_dates], marker="o")  # �
 | --- | --- |
 | RSS + 크롤러 실제 실행 | `python main.py fetch --source all --limit 1 --category IT` 실행 성공 |
 | raw 필수 메타데이터 | RSS와 크롤러 레코드 모두 `source_name`, `source_url`, `collection_method`, `collected_at` 확인 |
-| SQLite 저장 현황 | 뉴스 5건: RSS 3건, 크롤러 2건 |
-| AI 처리 현황 | 요약 3건, 인사이트 1건 저장 확인 |
+| SQLite 저장 현황 | 뉴스 54건: RSS 24건, 크롤러 30건 |
+| AI 처리 현황 | 요약 3건, 인사이트 3건 저장 확인 |
 | Gemini API 연결 | `.env` 로드 후 실제 API 응답 성공 확인 |
 | 차트 산출물 | `news_by_category.png`, `news_by_date.png` 생성 확인 |
 | 내보내기 산출물 | CSV, Excel, JSONL 생성 확인 |
 | 문법/CLI | `python -m compileall -q src`, `python main.py --help` 성공 |
 
-확인 가능한 주요 산출물은 다음과 같습니다.
+### 산출물과 시각화 결과
 
-```text
-data/raw/raw_20260810.jsonl
-output/charts/news_by_category.png
-output/charts/news_by_date.png
-output/reports/news_report_20260808_055542.md
-output/exports/news_export_20260808_055529.csv
-output/exports/news_export_20260808_055530.xlsx
-```
+평가 시 바로 열어볼 수 있는 파일입니다.
+
+- [수집 원본 JSONL](data/raw/raw_20260810.jsonl)
+- [최신 Markdown 보고서](output/reports/news_report_20260810_145117.md)
+- [CSV 내보내기](output/exports/news_export_20260808_055529.csv)
+- [Excel 내보내기](output/exports/news_export_20260808_055530.xlsx)
+
+### 시각화 표본 보강
+
+크롤러의 기사 링크 선택 범위를 확장해 30건을 수집했고, Google News RSS 날짜 범위 검색으로 2026-08-02~2026-08-09의 실제 기사 20건을 추가했습니다. 최종 표본은 총 54건이며, 날짜별 분포는 9개 날짜(8월 2일~10일)를 포함합니다. 따라서 아래 차트는 단일 날짜나 단일 카테고리만 보여주는 초기 결과보다 비교 가능한 분포를 제공합니다.
+
+- 수집 방식: RSS 24건, BeautifulSoup 크롤링 30건
+- 카테고리: IT 30건, 정치 12건, 사회 5건, 경제 4건, 재난 3건
+- 날짜: 2026-08-02부터 2026-08-10까지 9개 날짜
+
+### 시각화 결과
+
+| 카테고리별 뉴스 수 | 일자별 뉴스 수집 추이 |
+| --- | --- |
+| <img src="output/charts/news_by_category.png" alt="카테고리별 뉴스 수 차트" width="100%"> | <img src="output/charts/news_by_date.png" alt="일자별 뉴스 수집 추이 차트" width="100%"> |
+
+### 감성 분석 결과
+
+![뉴스 감성 분포 차트](output/charts/news_by_sentiment.png)
+
+- 분석 완료: 19/54건
+- 긍정 2건 · 부정 6건 · 중립 11건
 
 ## 5. 실행 방법
 
@@ -251,12 +287,70 @@ output/                 # charts, reports, exports
 logs/app.log            # 실행 로그
 ```
 
-## 8. 보너스 구현 및 정기 실행 안내
+## 8. 보너스 과제 대응
 
-- `list`: 카테고리·날짜·키워드·상태 필터와 페이지네이션으로 뉴스 목록을 조회합니다.
-- `show`: 뉴스 ID로 제목, 출처, 본문, 요약을 조회합니다.
-- Windows 작업 스케줄러에 아래 인수를 등록하면 정기 RSS 수집을 구성할 수 있습니다.
+| 보너스 과제 | 구현 상태 | 증빙 |
+| --- | --- | --- |
+| 1. 데이터 조회 CLI | **완료** | `list`, `show` 서브커맨드와 필터·페이지네이션 제공 |
+| 2. AI 감성 분석·시각화 | **완료** | `sentiment` CLI, Gemini 분류, SQLite 저장, 감성 분포 PNG 생성 |
+| 3. 정기 실행 스케줄링 안내 | **완료** | Windows 작업 스케줄러 등록 절차와 실행 인수 문서화 |
+
+### 8-1. 보너스 1 — 데이터 조회 CLI
+
+`list`는 카테고리, 날짜, 키워드, 요약 상태를 조건으로 목록을 조회하며 `--page`, `--page-size`로 페이지네이션합니다. `show`는 뉴스 ID를 받아 제목·출처·발행일·링크·본문·AI 요약을 상세 출력합니다.
+
+```powershell
+# IT 카테고리 목록의 첫 페이지에서 3건 조회
+python main.py list --category IT --page 1 --page-size 3
+
+# ID 1 뉴스의 상세 정보 조회
+python main.py show 1
+```
+
+실행 결과 예시:
+
+```text
+[10] (IT, 미요약) youtube 채널
+[9] (IT, 미요약) 공감 많은 뉴스
+[8] (IT, 미요약) 오래 머문 뉴스
+
+[제목]
+[AI는 지금] 챗GPT 무료 '무제한' 선언…오픈AI, 구독 전략 다시 짠다
+
+[출처]
+"AI" - Google 뉴스
+```
+
+### 8-2. 보너스 2 — AI 감성 분석 및 시각화
+
+`sentiment` 명령은 Gemini API에 기사 제목·본문을 보내고 **긍정 / 부정 / 중립** 중 하나로 분류합니다. 결과는 SQLite `news.sentiment`에 저장되며, `report` 실행 시 `output/charts/news_by_sentiment.png` 감성 분포 차트가 함께 생성됩니다.
+
+```powershell
+# 미분석 뉴스만 감성 분류
+python main.py sentiment --unsentiment --limit 30
+
+# 특정 기사 재분석
+python main.py sentiment --id 1 --force
+```
+
+실제 실행 결과: 54건 중 19건이 Gemini로 분류되었습니다. 분포는 **긍정 2건, 부정 6건, 중립 11건**입니다. 무료 티어 요청 제한으로 실패한 항목은 잠시 뒤 같은 `--unsentiment` 명령을 재실행하면 이어서 처리됩니다.
+
+### 8-3. 보너스 3 — 정기 실행 스케줄링 안내
+
+Windows 작업 스케줄러에서 새 작업을 만들고, 프로그램/스크립트에 가상환경의 `python.exe`, 인수에 아래 내용을 입력하면 정기 수집을 구성할 수 있습니다.
 
 ```text
 main.py fetch --source rss --limit 20 --category IT
 ```
+
+수집부터 보고서 생성까지 자동화하려면 작업 스케줄러에서 다음 순서의 PowerShell 스크립트를 실행하도록 등록합니다.
+
+```powershell
+python main.py fetch --source all --limit 20
+python main.py clean --duplicate-policy skip
+python main.py summarize --unsummarized --limit 20
+python main.py analyze --limit 30
+python main.py report --format md
+```
+
+실행 기록은 `logs/app.log`에서 확인할 수 있으며, 결과 파일은 `data/raw/`, `data/clean/`, `output/charts/`, `output/reports/`에 저장됩니다.

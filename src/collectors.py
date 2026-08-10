@@ -1,4 +1,4 @@
-﻿"""RSS와 웹 페이지에서 뉴스 원본 데이터를 가져옵니다."""
+"""RSS와 웹 페이지에서 뉴스 원본 데이터를 가져옵니다."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -104,6 +104,22 @@ def _article_text(url: str, config: dict[str, Any]) -> str:
         return ""
 
 
+def _category_from_article_url(article_url: str) -> str:
+    """연합뉴스 기사 URL의 section 값을 사람이 읽는 카테고리로 바꿉니다."""
+    section = parse_qs(urlparse(article_url).query).get("section", [""])[0].split("/")[0]
+    labels = {
+        "politics": "정치",
+        "economy": "경제",
+        "society": "사회",
+        "international": "국제",
+        "industry": "산업",
+        "culture": "문화",
+        "sports": "스포츠",
+        "disaster": "재난",
+    }
+    return labels.get(section, "미분류")
+
+
 def fetch_crawler(config: dict[str, Any], limit: int, category: str | None) -> list[dict[str, Any]]:
     """BeautifulSoup으로 뉴스 목록·기사 페이지를 크롤링합니다."""
     list_url = config["news"]["crawler_url"]
@@ -117,7 +133,7 @@ def fetch_crawler(config: dict[str, Any], limit: int, category: str | None) -> l
     soup = BeautifulSoup(response.text, "html.parser")
     found: list[tuple[str, str]] = []
     seen_urls: set[str] = set()
-    for link in soup.select("article a[href], .news-list a[href], h2 a[href], h3 a[href]"):
+    for link in soup.select('a[href*="/view/"]'):
         title = link.get_text(" ", strip=True)
         article_url = urljoin(list_url, link.get("href", ""))
         if len(title) >= 8 and article_url.startswith("http") and article_url not in seen_urls:
@@ -139,7 +155,7 @@ def fetch_crawler(config: dict[str, Any], limit: int, category: str | None) -> l
                 source_name=source_name,
                 source_url=list_url,
                 method="crawler",
-                category=category,
+                category=category or _category_from_article_url(article_url),
             )
         )
         if index < len(found):

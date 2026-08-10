@@ -1,4 +1,4 @@
-﻿"""Gemini API를 사용해 뉴스 요약과 종합 분석을 요청합니다."""
+"""Gemini API를 사용해 뉴스 요약과 종합 분석을 요청합니다."""
 
 from __future__ import annotations
 
@@ -67,6 +67,20 @@ class AIService:
 {articles[:30000]}"""
         return self._ask(prompt)
 
+    def classify_sentiment(self, news: dict[str, Any]) -> str | None:
+        """기사의 전반적 어조를 긍정·부정·중립으로 분류합니다."""
+        answer = self._ask(f"""다음 뉴스 기사의 전반적인 어조를 분류하세요.
+반드시 긍정, 부정, 중립 중 하나만 한 단어로 답하세요.
+
+제목: {news['title']}
+본문: {news['content'][:4000]}""")
+        if not answer:
+            return None
+        for label in ("긍정", "부정", "중립"):
+            if label in answer:
+                return label
+        logging.warning("예상하지 못한 감성 분석 응답: %s", answer)
+        return None
     @staticmethod
     def keyword_preview(news_items: list[dict[str, Any]], count: int = 8) -> list[str]:
         """AI 분석 실패 시 참고할 간단한 제목 단어 빈도입니다."""

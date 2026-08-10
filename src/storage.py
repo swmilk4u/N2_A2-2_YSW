@@ -143,6 +143,10 @@ class NewsRepository:
         with self._connect() as conn:
             conn.execute("UPDATE news SET summary=?, updated_at=? WHERE id=?", (summary, datetime.now(timezone.utc).isoformat(), news_id))
 
+    def update_sentiment(self, news_id: int, sentiment: str) -> None:
+        """AI가 분류한 감성을 저장합니다."""
+        with self._connect() as conn:
+            conn.execute("UPDATE news SET sentiment=?, updated_at=? WHERE id=?", (sentiment, datetime.now(timezone.utc).isoformat(), news_id))
     def save_insight(self, filters: dict[str, Any], result: str) -> int:
         with self._connect() as conn:
             cursor = conn.execute(

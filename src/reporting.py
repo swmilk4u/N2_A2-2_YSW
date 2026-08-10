@@ -1,4 +1,4 @@
-﻿"""뉴스를 숫자와 차트, 읽을 수 있는 보고서로 바꿉니다."""
+"""뉴스를 숫자와 차트, 읽을 수 있는 보고서로 바꿉니다."""
 
 from __future__ import annotations
 
@@ -57,6 +57,18 @@ def create_charts(news_items: list[dict[str, Any]], chart_dir: Path) -> list[Pat
     fig.savefig(date_path, dpi=150)
     plt.close(fig)
     paths.append(date_path)
+
+    sentiment_counts = Counter(item.get("sentiment") for item in news_items if item.get("sentiment"))
+    labels = ["긍정", "부정", "중립"]
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    ax.bar(labels, [sentiment_counts[label] for label in labels], color=["#3ba272", "#e76f51", "#6c757d"])
+    ax.set_title("뉴스 감성 분포")
+    ax.set_ylabel("뉴스 수")
+    fig.tight_layout()
+    sentiment_path = chart_dir / "news_by_sentiment.png"
+    fig.savefig(sentiment_path, dpi=150)
+    plt.close(fig)
+    paths.append(sentiment_path)
     return paths
 
 
@@ -89,7 +101,7 @@ def build_report(news_items: list[dict[str, Any]], insight: dict[str, Any] | Non
         lines.append("- 데이터 없음")
     lines.extend(["", "## AI 인사이트", ""])
     lines.append(insight["result"] if insight else "아직 저장된 AI 인사이트가 없습니다. `analyze` 명령을 먼저 실행하세요.")
-    lines.extend(["", "## 생성 차트", "", "- `output/charts/news_by_category.png`", "- `output/charts/news_by_date.png`", ""])
+    lines.extend(["", "## 생성 차트", "", "- `output/charts/news_by_category.png`", "- `output/charts/news_by_date.png`", "- `output/charts/news_by_sentiment.png`", ""])
     return "\n".join(lines)
 
 
@@ -127,5 +139,3 @@ def export_news(news_items: list[dict[str, Any]], export_dir: Path, file_format:
     else:
         raise ValueError(f"지원하지 않는 형식입니다: {file_format}")
     return path
-
-
